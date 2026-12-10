@@ -1,3 +1,4 @@
+import type { FormEvent } from 'react'
 import { useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { ArrowDownRight, ArrowUpRight, ChevronLeft, ChevronRight, Code2, GitCommitHorizontal, Github, Layers3, Sparkles, Star, X } from 'lucide-react'
@@ -21,7 +22,7 @@ export default function App() {
   const [reposOpen, setReposOpen] = useState(false)
   const [submitted, setSubmitted] = useState(false)
   const move = (step: number) => setStory((n) => (n + step + stories.length) % stories.length)
-  const submit = (event: React.FormEvent<HTMLFormElement>) => {
+  const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     if (username.trim()) setSubmitted(true)
   }
