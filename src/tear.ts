@@ -1,6 +1,6 @@
 /** Rips a sheet down the middle. Progress runs from 0 (whole) to 1 (gone). */
 
-const calm = matchMedia('(prefers-reduced-motion: reduce)')
+export const calm = matchMedia('(prefers-reduced-motion: reduce)')
 
 const pose = (side: number, t: number) =>
   `translateX(${side * t * 115}%) rotate(${side * t * 14}deg)`
@@ -36,6 +36,12 @@ export class Tear {
         half.style.background = 'var(--tissue)'
         half.style.clipPath = `polygon(${edge.map(([, outer]) => outer).join()}, ${corners})`
       }
+      // A copied canvas starts blank, and copied animations would start over.
+      const drawn = sheet.querySelectorAll('canvas')
+      copy.querySelectorAll('canvas').forEach((canvas, i) => {
+        if (drawn[i].width && drawn[i].height) canvas.getContext('2d')!.drawImage(drawn[i], 0, 0)
+      })
+      copy.classList.add('still')
       copy.style.clipPath = `polygon(${edge.map(([inner, outer]) => (side < 0 ? inner : outer)).join()}, ${corners})`
       half.append(copy)
       sheet.after(half)

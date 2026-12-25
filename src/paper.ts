@@ -2,14 +2,15 @@ import { weekdayOf, type Summary } from '../shared/summary.ts'
 
 /** Wrapping paper printed from a year: one motif per day, bigger on busier days. */
 
-export interface Print { ground: string; ink: string; second: string; motif: string }
+export interface Inks { name: string; ground: string; ink: string; second: string; text: string }
+export interface Print extends Inks { motif: string }
 
-const INKS = [
-  { ground: '#ffb3d1', ink: '#f0442b', second: '#2336c9' },
-  { ground: '#ffd94a', ink: '#2336c9', second: '#f0442b' },
-  { ground: '#a9d8f5', ink: '#0c5b43', second: '#f0442b' },
-  { ground: '#2336c9', ink: '#ffb3d1', second: '#ffd94a' },
-  { ground: '#0c5b43', ink: '#ffd94a', second: '#ffb3d1' },
+export const INKS: Inks[] = [
+  { name: 'Pink', ground: '#ffb3d1', ink: '#f0442b', second: '#2336c9', text: '#32103d' },
+  { name: 'Butter', ground: '#ffd94a', ink: '#2336c9', second: '#f0442b', text: '#32103d' },
+  { name: 'Sky', ground: '#a9d8f5', ink: '#0c5b43', second: '#f0442b', text: '#32103d' },
+  { name: 'Cobalt', ground: '#2336c9', ink: '#ffb3d1', second: '#ffd94a', text: '#fffafd' },
+  { name: 'Pine', ground: '#0c5b43', ink: '#ffd94a', second: '#ffb3d1', text: '#fffafd' },
 ]
 
 const f = (n: number) => +n.toFixed(3)
@@ -55,15 +56,19 @@ export function motif(print: Print, level: number, x: number, y: number, turn = 
   return `<g transform="translate(${x} ${y})rotate(${turn})scale(${size})"><path d="${print.motif}" fill="${body}"/>${centre}</g>`
 }
 
+/** Blank cells before the first day, so columns line up with weekdays. */
+export const offsetOf = (summary: Summary) =>
+  summary.days.length ? weekdayOf(summary.days[0].date) : 0
+
 /** Days run left to right in whole weeks, so each weekday keeps to its own columns. */
-export function paper(summary: Summary, weeksAcross: number, fit: 'meet' | 'slice'): string {
-  const print = printFor(summary.login)
+export function paper(summary: Summary, weeksAcross: number, fit: 'meet' | 'slice', print = printFor(summary.login)): string {
   const cols = weeksAcross * 7
-  const offset = summary.days.length ? weekdayOf(summary.days[0].date) : 0
+  const offset = offsetOf(summary)
   const rows = Math.max(1, Math.ceil((offset + summary.days.length) / cols))
   const marks = summary.levels.map((level, i) => {
     const cell = i + offset
-    return motif(print, level, (cell % cols) + 0.5, Math.floor(cell / cols) + 0.5, (i % 3) * 15)
+    const [col, row] = [cell % cols, Math.floor(cell / cols)]
+    return `<g class="mark" style="--n:${col + row * 2}">${motif(print, level, col + 0.5, row + 0.5, (i % 3) * 15)}</g>`
   })
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${cols} ${rows}" preserveAspectRatio="xMidYMid ${fit}" aria-hidden="true">${marks.join('')}</svg>`
 }
@@ -73,34 +78,24 @@ export function weeksFor(width: number, height: number): number {
   return Math.max(1, Math.round(Math.sqrt((371 * width) / height) / 7))
 }
 
-export async function poster(summary: Summary, isSample: boolean): Promise<Blob> {
-  const print = printFor(summary.login)
-  const canvas = document.createElement('canvas')
-  canvas.width = 1080
-  canvas.height = 1920
-  const ctx = canvas.getContext('2d')!
-  ctx.fillStyle = print.ground
-  ctx.fillRect(0, 0, 1080, 1920)
+/** A prize rosette, for the character the year earned. */
+export function rosette(print: Print): string {
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 13" aria-hidden="true">
+    <path class="tail" d="M3 7L1.6 12.6L3.5 11.6L4.8 12.9L5.4 7Z" fill="${print.second}"/>
+    <path class="tail" d="M7 7L8.4 12.6L6.5 11.6L5.2 12.9L4.6 7Z" fill="${print.ink}"/>
+    <g class="rose"><path d="${petals(18, 0.9, 0.18)}" transform="translate(5 5)scale(4.7)" fill="${print.second}"/>
+    <circle cx="5" cy="5" r="3.35" fill="#fffafd"/>
+    <circle cx="5" cy="5" r="2.95" fill="none" stroke="${print.ink}" stroke-width=".16"/>
+    <path d="${print.motif}" transform="translate(5 5)scale(2.1)" fill="${print.ink}"/>
+    <circle cx="5" cy="5" r=".75" fill="#fffafd"/></g></svg>`
+}
 
-  const image = new Image()
-  // Safari only rasterises an SVG that has its own pixel size.
-  const svg = paper(summary, 2, 'meet').replace('<svg ', '<svg width="920" height="1640" ')
-  image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`
-  await image.decode()
-  ctx.drawImage(image, 80, 60, 920, 1640)
-
-  const caption = isSample ? `A sample ${summary.year}` : `@${summary.login}, ${summary.year}`
-  const detail = `${summary.total.toLocaleString('en')} contributions`
-  await document.fonts.load('80px "Bagel Fat One"')
-  ctx.fillStyle = print.ink
-  ctx.textAlign = 'center'
-  let size = 84
-  do ctx.font = `${size}px "Bagel Fat One"`
-  while (ctx.measureText(caption).width > 940 && (size -= 4) > 30)
-  ctx.fillText(caption, 540, 1794)
-  ctx.font = '44px "Bagel Fat One"'
-  ctx.fillText(detail, 540, 1856)
-
-  return new Promise((resolve, reject) =>
-    canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('No image'))), 'image/png'))
+/** The jagged outline of a scrap of torn paper, as a CSS polygon. */
+export function scrap(): string {
+  const at = Array.from({ length: 7 }, (_, i) => {
+    const a = (2 * Math.PI * i) / 7
+    const r = 25 + Math.random() * 25
+    return `${f(50 + r * Math.cos(a))}% ${f(50 + r * Math.sin(a))}%`
+  })
+  return `polygon(${at.join()})`
 }
