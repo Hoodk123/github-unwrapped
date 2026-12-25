@@ -2,9 +2,10 @@ import '@fontsource/bagel-fat-one/latin.css'
 import '@fontsource-variable/onest/wght.css'
 import './style.css'
 import { defaultYear, FIRST_YEAR, LOGIN, type Summary } from '../shared/summary.ts'
-import { poster } from './paper.ts'
+import { mount, scraps, type Live } from './live.ts'
 import { sampleYear } from './sample.ts'
 import { landing, parcel, type Sheet } from './sheets.ts'
+import { sound } from './sound.ts'
 import { Tear } from './tear.ts'
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
@@ -13,6 +14,7 @@ const controls = $('controls')
 const back = $<HTMLButtonElement>('back')
 const tearButton = $<HTMLButtonElement>('tear')
 const left = $('left')
+const music = $<HTMLButtonElement>('music')
 
 const sample = sampleYear(defaultYear())
 let current: Summary | null = null
@@ -20,6 +22,7 @@ let sheets: Sheet[] = []
 let index = 0
 let busy = false
 let request = 0
+let live: Live = {}
 
 const ERRORS: Record<string, string> = {
   not_found: 'GitHub has no user with that name. Check the spelling.',
@@ -40,21 +43,27 @@ function build(sheet: Sheet): HTMLElement {
 
 const top = () => stage.querySelector<HTMLElement>(':scope > .sheet:last-of-type')!
 
+/** Wake up the sheet that is now on top. */
 function refresh(focus = true) {
+  live.stop?.()
+  live = mount(top(), current, current === sample)
+  top().classList.add('live')
+  sound.progress(index / Math.max(1, sheets.length - 1))
   const remaining = sheets.length - 1 - index
   controls.hidden = sheets.length < 2
   back.hidden = index === 0
   tearButton.hidden = remaining === 0
   tearButton.textContent = index === 0 ? 'Tear it open' : 'Tear a layer'
-  left.textContent = remaining === 0 ? 'All unwrapped' : `${remaining} ${remaining === 1 ? 'layer' : 'layers'} left`
+  left.textContent = remaining === 0 ? 'All unwrapped' : `${remaining} left`
   if (focus) top().querySelector<HTMLElement>('[tabindex="-1"]')?.focus({ preventScroll: true })
 }
 
-function show(next: Sheet[], focus = true) {
+function show(next: Sheet[], focus = true, still = false) {
   sheets = next
   index = 0
   busy = false
   stage.replaceChildren(build(sheets[0]))
+  if (still) top().classList.add('still')
   refresh(focus)
 }
 
@@ -62,7 +71,7 @@ function goLanding(error = '', login = '', focus = true) {
   request++
   current = null
   document.title = 'GitHub Unwrapped'
-  show([landing(sample, error, login)], false)
+  show([landing(sample, error, login)], false, error !== '')
   if (error) $('login').focus()
   else if (focus) top().querySelector<HTMLElement>('h1')?.focus()
 }
@@ -78,6 +87,11 @@ function startTear(): Tear {
 
 async function finishTear(tear: Tear, to: 0 | 1) {
   busy = true
+  if (to === 1) {
+    sound.start()
+    sound.rip()
+    scraps(sheets[index].ground ?? getComputedStyle(top()).backgroundColor)
+  }
   const [below, above] = stage.querySelectorAll<HTMLElement>(':scope > .sheet')
   await tear.settle(to)
   if (!above?.isConnected) return // The parcel was swapped mid-tear.
@@ -102,6 +116,7 @@ async function previous() {
   const under = top()
   under.inert = true
   const above = build(sheets[index - 1])
+  above.classList.add('live', 'still')
   under.after(above)
   const tear = new Tear(above)
   tear.progress = 1
@@ -117,7 +132,7 @@ async function previous() {
 let drag: { x: number; y: number; id: number; tear: Tear | null; travel: number } | null = null
 stage.addEventListener('pointerdown', (e) => {
   if (busy || drag || e.button !== 0 || index >= sheets.length - 1) return
-  if ((e.target as Element).closest('a, button, input')) return
+  if ((e.target as Element).closest('input, label')) return
   drag = { x: e.clientX, y: e.clientY, id: e.pointerId, tear: null, travel: 0 }
 })
 stage.addEventListener('pointermove', (e) => {
@@ -199,31 +214,39 @@ stage.addEventListener('submit', (e) => {
   if (!LOGIN.test(login)) return goLanding(ERRORS.not_found, login)
   const year = defaultYear()
   history.pushState(null, '', `?u=${login}&y=${year}`)
+  sound.start()
   void load(login, year)
 })
+
+music.addEventListener('click', () => {
+  sound.toggle()
+  music.setAttribute('aria-pressed', String(!sound.muted))
+})
+music.setAttribute('aria-pressed', String(!sound.muted))
 
 const ACTIONS: Record<string, () => void | Promise<void>> = {
   sample() {
     history.pushState(null, '', '?sample')
+    sound.start()
     openSample()
   },
   restart() {
     history.pushState(null, '', location.pathname)
     goLanding()
   },
-  async save() {
-    if (!current) return
-    const status = $('status')
+  save() {
+    if (!current || !live.image) return
+    const url = URL.createObjectURL(live.image)
+    Object.assign(document.createElement('a'), { href: url, download: live.image.name }).click()
+    setTimeout(() => URL.revokeObjectURL(url), 10_000)
+    $('status').textContent = 'Image saved.'
+  },
+  async share() {
+    if (!live.image) return
     try {
-      const url = URL.createObjectURL(await poster(current, current === sample))
-      const a = Object.assign(document.createElement('a'), {
-        href: url, download: `${current.login}-${current.year}-unwrapped.png`,
-      })
-      a.click()
-      setTimeout(() => URL.revokeObjectURL(url), 10_000)
-      status.textContent = 'Image saved.'
-    } catch {
-      status.textContent = 'The image couldn’t be made. Take a screenshot instead.'
+      await navigator.share({ files: [live.image] })
+    } catch (error) {
+      if ((error as Error).name !== 'AbortError') $('status').textContent = 'Sharing didn’t open. Save the image instead.'
     }
   },
   async link() {

@@ -17,6 +17,8 @@ export interface RawYear {
 
 export interface Streak { length: number; start: string; end: string }
 
+export interface Character { name: string; reason: string }
+
 export interface Summary extends Omit<RawYear, 'repos'> {
   total: number
   activeDays: number
@@ -25,10 +27,13 @@ export interface Summary extends Omit<RawYear, 'repos'> {
   busiest: Day | null
   /** Contributions by weekday, Sunday first. */
   weekdays: number[]
+  /** Contributions by month, January first, ending at the latest month so far. */
+  months: number[]
   streak: Streak | null
   /** Share of commits by each repository's main language, largest first. */
   languages: { name: string; share: number }[]
   repos: Repo[]
+  character: Character
 }
 
 export const LOGIN = /^[a-z\d](?:[a-z\d]|-(?=[a-z\d])){0,38}$/i
@@ -81,19 +86,60 @@ function languagesOf(repos: Repo[]): Summary['languages'] {
     .sort((a, b) => b.share - a.share)
 }
 
+const percent = (share: number) => `${Math.round(share * 100)}%`
+
+/** A title earned from the shape of the year. The first rule that fits wins. */
+export function characterOf(s: Omit<Summary, 'character'>): Character {
+  const weekend = (s.weekdays[0] + s.weekdays[6]) / (s.total || 1)
+  const kinds = s.commits + s.pullRequests + s.reviews + s.issues || 1
+  const counts = s.days.map((d) => d.count).filter(Boolean).sort((a, b) => b - a)
+  const bigDays = Math.ceil(counts.length / 10)
+  const inBigDays = counts.slice(0, bigDays).reduce((a, b) => a + b, 0) / (s.total || 1)
+  const activity = s.activeDays / (s.days.length || 1)
+
+  if (s.activeDays < 10) {
+    return { name: 'The fresh start', reason: `${s.activeDays} active ${s.activeDays === 1 ? 'day' : 'days'}. Every big year begins with a small one.` }
+  }
+  if (s.streak && s.streak.length >= 30) {
+    return { name: 'The marathoner', reason: `${s.streak.length} days in a row without putting the keyboard down.` }
+  }
+  if (weekend >= 0.4) {
+    return { name: 'The weekend maker', reason: `${percent(weekend)} of the work happened on a Saturday or Sunday.` }
+  }
+  if (s.reviews / kinds >= 0.25) {
+    return { name: 'The second pair of eyes', reason: `${s.reviews.toLocaleString('en')} reviews. Other people’s code got better too.` }
+  }
+  if (s.pullRequests / kinds >= 0.25) {
+    return { name: 'The shipper', reason: `${s.pullRequests.toLocaleString('en')} pull requests opened. Work goes out, not just in.` }
+  }
+  if (inBigDays >= 0.45) {
+    return { name: 'The sprinter', reason: `${bigDays} big ${bigDays === 1 ? 'day' : 'days'} did ${percent(inBigDays)} of the whole year.` }
+  }
+  if (activity >= 0.55) {
+    return { name: 'The metronome', reason: `Active on ${percent(activity)} of days, steady all year.` }
+  }
+  if (s.languages.length >= 5) {
+    return { name: 'The polyglot', reason: `${s.languages.length} languages in one year, and at home in all of them.` }
+  }
+  return { name: 'The tinkerer', reason: `${s.activeDays} active days, each with something new on the bench.` }
+}
+
 export function summarise(raw: RawYear): Summary {
   const days = [...raw.days].sort((a, b) => a.date.localeCompare(b.date))
   const weekdays = [0, 0, 0, 0, 0, 0, 0]
+  const months: number[] = []
   let busiest: Day | null = null
   let total = 0
   let activeDays = 0
   for (const day of days) {
     weekdays[weekdayOf(day.date)] += day.count
+    const month = Number(day.date.slice(5, 7)) - 1
+    months[month] = (months[month] ?? 0) + day.count
     total += day.count
     if (day.count > 0) activeDays++
     if (day.count > (busiest?.count ?? 0)) busiest = day
   }
-  return {
+  const facts = {
     ...raw,
     days,
     total,
@@ -101,8 +147,10 @@ export function summarise(raw: RawYear): Summary {
     levels: levelsOf(days),
     busiest,
     weekdays,
+    months,
     streak: longestStreak(days),
     languages: languagesOf(raw.repos),
     repos: [...raw.repos].sort((a, b) => b.commits - a.commits).slice(0, 5),
   }
+  return { ...facts, character: characterOf(facts) }
 }
