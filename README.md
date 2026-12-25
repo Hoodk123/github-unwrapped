@@ -28,7 +28,8 @@ npm run build
 ## Deploy to Netlify
 
 Import the repository, then add `GITHUB_TOKEN` under the project's environment
-variables, available to Functions. `netlify.toml` covers the rest.
+variables, available to Functions. Deploy again after adding or changing it:
+a deploy only sees the variables that existed when it was built.
 
 ## How it fits together
 

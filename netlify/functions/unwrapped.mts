@@ -15,7 +15,7 @@ export default async (_req: Request, context: Context) => {
     return fail('bad_year', 400)
   }
 
-  const token = Netlify.env.get('GITHUB_TOKEN')
+  const token = Netlify.env.get('GITHUB_TOKEN')?.trim()
   if (!token) return fail('no_token', 500)
 
   try {
